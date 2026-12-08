@@ -27,15 +27,30 @@ FOODS = {
 
 st.set_page_config(page_title=APP_TITLE, page_icon="🍽️", layout="wide")
 st.markdown("""<style>
-.stApp{background:#fff8f0;color:#2b1d12}
-h1,h2,h3,p,label{color:#2b1d12}
-section[data-testid="stSidebar"]{background:#3b1f0f}
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800&display=swap');
+.stApp{background:linear-gradient(160deg,#fff8f0,#ffeede);color:#2b1d12;font-family:Poppins,sans-serif}
+h1,h2,h3,p,label,button p{color:#2b1d12;font-family:Poppins,sans-serif}
+header[data-testid="stHeader"]{background:transparent}
+section[data-testid="stSidebar"]{background:linear-gradient(180deg,#3b1f0f,#6b2f12)}
 section[data-testid="stSidebar"] *{color:#fff1e2}
-.hero{background:linear-gradient(135deg,#3b1f0f,#c2541a);border-radius:24px;padding:2.4rem;margin-bottom:1.2rem}
-.hero h1,.hero p{color:#fff}
-.card{background:#fff;border:1px solid #f0dfcc;border-radius:18px;padding:1rem 1.2rem;height:100%}
-.card b{font-size:1.5rem;color:#c2541a}
+.hero{background:linear-gradient(120deg,#ff7a18,#e8436a);border-radius:28px;padding:3rem 2.5rem;margin-bottom:1.4rem;box-shadow:0 18px 40px #e8436a40}
+.hero h1,.hero p{color:#fff}.hero h1{font-size:2.7rem;font-weight:800}
+.card{background:#fff;border-radius:22px;padding:1.2rem 1.4rem;height:100%;box-shadow:0 8px 24px #c2541a1f;margin-bottom:.8rem}
+.card b{font-size:1.5rem;color:#e0551b}
+.chip{display:inline-block;background:#fff;border:1px solid #ffd2ad;border-radius:99px;padding:.35rem .9rem;margin:.2rem}
+[data-testid="stImage"] img{border-radius:18px}
+.stButton button[kind="primary"]{background:#e0551b;border:0;border-radius:14px}
+.stButton button[kind="primary"] p{color:#fff}
 </style>""", unsafe_allow_html=True)
+
+SAMPLE_DIR = os.path.join(BASE, "dataset", "images")
+SAMPLES = sorted(os.listdir(SAMPLE_DIR)) if os.path.isdir(SAMPLE_DIR) else []
+
+def go(page_name):
+    st.session_state["page"] = page_name
+
+def pretty(file):
+    return file.rsplit("_", 1)[0].replace("hotdog", "hot dog").replace("_", " + ").title()
 
 def card(col, big, small):
     col.markdown(f'<div class="card"><b>{big}</b><br>{small}</div>', unsafe_allow_html=True)
@@ -67,24 +82,34 @@ model = load_model()
 with st.sidebar:
     st.title("🍽️ Calories AI")
     st.caption(f"YOLO model: {os.path.basename(MODEL_PATH)}")
-    page = st.radio("Menu", ["🏠 Home", "📷 Estimate", "📊 Dashboard"])
+    page = st.radio("Menu", ["🏠 Home", "📷 Estimate", "📊 Dashboard"], key="page")
     goal = st.slider("Daily calorie goal", 1200, 4000, 2000, 100)
     conf = st.slider("Detection confidence", 0.10, 0.90, 0.30, 0.05)
 
 if page == "🏠 Home":
-    st.markdown('<div class="hero"><h1>Food Calories Estimator</h1><p>Take a photo of your meal and see estimated calories and macros.</p></div>', unsafe_allow_html=True)
+    st.markdown('<div class="hero"><h1>🍕 Snap. Detect. Eat smart. 🥦</h1><p>Food Calories Estimator: get the calories, protein, carbs and fat of your meal from one photo.</p></div>', unsafe_allow_html=True)
+    st.button("📷 Estimate my meal", type="primary", on_click=go, args=("📷 Estimate",))
     c = st.columns(3)
-    card(c[0], "1. Upload", "Add a photo or use the camera")
-    card(c[1], "2. Detect", "YOLO finds the food items")
-    card(c[2], "3. Track", "Save meals and view graphs")
+    card(c[0], "📸 Upload", "Your photo, camera or a dataset sample")
+    card(c[1], "🤖 Detect", "YOLOv8 finds each food item")
+    card(c[2], "📊 Track", "Graphs, daily goal and CSV report")
+    st.subheader("Foods the AI can detect")
+    st.markdown("".join(f'<span class="chip">{n.title()}</span>' for n in list(FOODS)[:10]), unsafe_allow_html=True)
+    if SAMPLES:
+        st.subheader("From our dataset")
+        for col, f in zip(st.columns(4), SAMPLES[::5]):
+            col.image(ImageOps.fit(Image.open(os.path.join(SAMPLE_DIR, f)), (400, 300)), caption=pretty(f))
 
 elif page == "📷 Estimate":
     st.header("Estimate your meal")
-    t1, t2 = st.tabs(["📁 Browse file", "📷 Camera"])
+    t0, t1, t2 = st.tabs(["🖼️ Dataset samples", "📁 Browse file", "📷 Camera"])
+    sample = t0.selectbox("Pick a dataset image", SAMPLES, index=None, format_func=lambda f: f"{pretty(f)} ({f})")
     up = t1.file_uploader("Food image", type=["jpg", "jpeg", "png", "webp"])
     with t2:
         cam = st.camera_input("Take a photo") if st.toggle("Open camera") else None
-    source = cam or up
+    source = cam or up or (os.path.join(SAMPLE_DIR, sample) if sample else None)
+    if (cam or up) and sample:
+        st.caption("Showing your photo. Remove it to see the dataset sample.")
     if source:
         img = ImageOps.exif_transpose(Image.open(source)).convert("RGB")
         ids = [i for i, n in model.names.items() if n.lower() in FOODS]
@@ -102,7 +127,7 @@ elif page == "📷 Estimate":
             for name in sorted(set(found)) + extra:
                 grams = st.number_input(f"{name.title()} (grams)", 0, 3000,
                                         FOODS[name][0] * max(found.count(name), 1), 10,
-                                        key=f"{source.file_id}_{name}")
+                                        key=f"{getattr(source, 'file_id', source)}_{name}")
                 _, kcal, p, cb, fat = FOODS[name]
                 k = grams / 100
                 rows.append({"Food": name.title(), "Grams": grams, "Calories": round(kcal * k),
